@@ -6,7 +6,7 @@ const TIME_SLOTS = [
   'Vr 09:00–10:30', 'Vr 10:30–12:00', 'Vr 13:30–15:00', 'Vr 15:00–16:30'
 ];
 
-const LOCATIONS = ['2e Braamstraat 6, Den Haag', 'Eekhoornrade 215, Den Haag'];
+const LOCATIONS = ['2e Braamstraat 6, Den Haag', 'Eekhoornrade 215, Den Haag', 'Aart van der Leeuwlaan 4, Delft'];
 
 // Leeg totdat de introvideo is opgenomen — het videoblok op de bedankpagina
 // blijft verborgen zolang dit leeg is. Zet hier de directe videobestand-URL
