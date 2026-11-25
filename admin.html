@@ -66,6 +66,7 @@
       <div id="locatieChips" style="display:flex;gap:10px;"></div>
       <div style="flex:1;"></div>
       <div id="statusSummary" style="font-size:12.5px;color:#8a8070;font-weight:700;"></div>
+      <button class="gv-btn-secondary gv-btn" style="width:auto;display:none;" id="archiveBtn" title="Verplaatst de geselecteerde mensen naar het tabblad archief in de Sheet">Archiveren</button>
     </div>
 
     <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:24px;align-items:start;">
@@ -336,11 +337,10 @@
       rows.forEach(r => {
         const tr = document.createElement('tr');
         const statusClass = r.status === 'open' ? 'gv-status-open'
-          : r.status === 'uitgenodigd' ? 'gv-status-uitgenodigd' : 'gv-status-ingedeeld';
-        const statusLabel = r.status === 'open' ? 'Open' : r.status === 'uitgenodigd' ? 'Uitgenodigd' : 'Ingedeeld';
-        const checkboxCell = r.status === 'open'
-          ? `<input type="checkbox" data-id="${esc(r.id)}" ${selectedIds.has(r.id) ? 'checked' : ''}>`
-          : '';
+          : r.status === 'uitgenodigd' || r.status === 'afgemeld' ? 'gv-status-uitgenodigd' : 'gv-status-ingedeeld';
+        const statusLabel = r.status === 'open' ? 'Open' : r.status === 'uitgenodigd' ? 'Uitgenodigd'
+          : r.status === 'afgemeld' ? 'Afgemeld' : 'Ingedeeld';
+        const checkboxCell = `<input type="checkbox" data-id="${esc(r.id)}" ${selectedIds.has(r.id) ? 'checked' : ''}>`;
         const overdueClass = isOverdue(r) ? ' gv-btn-overdue' : '';
         const overdueTitle = isOverdue(r) ? ' title="Langer dan een week geen reactie"' : '';
         const actionCell = r.status === 'uitgenodigd'
@@ -383,12 +383,6 @@
         });
       });
 
-      const uitgenodigd = allRows.filter(r => r.status === 'uitgenodigd').length;
-      const open = allRows.filter(r => r.status === 'open').length;
-      const wilHuddle = allRows.filter(r => r.opt_in_huddle_toegang === 'ja').length;
-      document.getElementById('statusSummary').textContent =
-        `${open} open · ${uitgenodigd} uitgenodigd · ${wilHuddle} wil Huddle-toegang · ${selectedIds.size} geselecteerd`;
-
       const openInView = rows.filter(r => r.status === 'open');
       const selectAllCb = document.getElementById('selectAllOpen');
       const allSelected = openInView.length > 0 && openInView.every(r => selectedIds.has(r.id));
@@ -401,14 +395,26 @@
     }
 
     function renderOverlap() {
-      const selected = allRows.filter(r => selectedIds.has(r.id));
+      const uitgenodigd = allRows.filter(r => r.status === 'uitgenodigd').length;
+      const open = allRows.filter(r => r.status === 'open').length;
+      const wilHuddle = allRows.filter(r => r.opt_in_huddle_toegang === 'ja').length;
+      document.getElementById('statusSummary').textContent =
+        `${open} open · ${uitgenodigd} uitgenodigd · ${wilHuddle} wil Huddle-toegang · ${selectedIds.size} geselecteerd`;
+      const archiveBtn = document.getElementById('archiveBtn');
+      archiveBtn.style.display = selectedIds.size ? '' : 'none';
+      archiveBtn.textContent = `Archiveren (${selectedIds.size})`;
+
+      // Overlap en groep maken gaan alleen over wie het rooster heeft ingevuld en nog wacht.
+      const selected = allRows.filter(r => selectedIds.has(r.id) && r.status === 'open');
       const overlapList = document.getElementById('overlapList');
       const hint = document.getElementById('overlapHint');
       const assignBtn = document.getElementById('assignBtn');
       overlapList.innerHTML = '';
 
       if (!selected.length) {
-        hint.textContent = 'Selecteer inzendingen om de overlap te zien.';
+        hint.textContent = selectedIds.size
+          ? 'De overlap telt alleen inzendingen met status Open.'
+          : 'Selecteer inzendingen om de overlap te zien.';
         assignBtn.disabled = true;
         return;
       }
@@ -435,7 +441,7 @@
     document.getElementById('assignBtn').addEventListener('click', async () => {
       const btn = document.getElementById('assignBtn');
       if (btn.disabled) return; // voorkomt dubbele aanroep bij dubbelklik
-      const ids = Array.from(selectedIds);
+      const ids = allRows.filter(r => selectedIds.has(r.id) && r.status === 'open').map(r => r.id);
       if (!ids.length) return;
       btn.disabled = true;
       try {
@@ -449,6 +455,31 @@
       } catch (err) {
         alert('Groep definitief maken is mislukt: ' + err.message + '. Probeer het opnieuw.');
         btn.disabled = false;
+      }
+    });
+
+    document.getElementById('archiveBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('archiveBtn');
+      if (btn.disabled) return; // voorkomt dubbele aanroep bij dubbelklik
+      const ids = Array.from(selectedIds);
+      if (!ids.length) return;
+      const namen = allRows.filter(r => selectedIds.has(r.id)).map(r => `${r.voornaam} ${r.achternaam}`);
+      if (!confirm(`Naar het archief:\n\n${namen.join('\n')}\n\nZe verdwijnen uit dit overzicht, de check-ins en de groepsmail. In de Sheet staan ze daarna in het tabblad archief.`)) return;
+      btn.disabled = true;
+      btn.textContent = 'Bezig...';
+      try {
+        const result = await postAction('archive', { token, ids: ids.join(',') });
+        if (!result.ok) throw new Error(result.error || 'Onbekende fout');
+        touchSession();
+        selectedIds.clear();
+        const data = await getAdminData(token);
+        allRows = data.rows;
+        render();
+      } catch (err) {
+        alert('Archiveren is mislukt: ' + err.message + '. Ververs het overzicht en kijk wie er nog staat voor je het opnieuw probeert.');
+      } finally {
+        btn.disabled = false;
+        renderOverlap();
       }
     });
   </script>
