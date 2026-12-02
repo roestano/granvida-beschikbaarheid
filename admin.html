@@ -72,7 +72,7 @@
     <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:24px;align-items:start;">
       <div class="gv-card" style="padding:0;">
         <table>
-          <thead><tr><th><input type="checkbox" id="selectAllOpen" title="Alles selecteren"></th><th>Naam</th><th>Locatie(s)</th><th>Status</th><th>Huddle</th><th>Datum</th><th></th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="selectAllOpen" title="Alles selecteren"></th><th>#</th><th>Naam</th><th>Locatie(s)</th><th>Status</th><th>Huddle</th><th>Datum</th><th></th></tr></thead>
           <tbody id="rowsBody"></tbody>
         </table>
       </div>
@@ -334,7 +334,7 @@
       const tbody = document.getElementById('rowsBody');
       tbody.innerHTML = '';
 
-      rows.forEach(r => {
+      rows.forEach((r, i) => {
         const tr = document.createElement('tr');
         const statusClass = r.status === 'open' ? 'gv-status-open'
           : r.status === 'uitgenodigd' || r.status === 'afgemeld' ? 'gv-status-uitgenodigd' : 'gv-status-ingedeeld';
@@ -349,7 +349,7 @@
         const datum = r.status === 'uitgenodigd' ? r.timestamp_uitnodiging : r.invuldatum;
         const huddleCell = r.opt_in_huddle_toegang === 'ja'
           ? '<span class="gv-huddle-badge">Wil toegang</span>' : '';
-        tr.innerHTML = `<td>${checkboxCell}</td><td style="font-weight:700;">${esc(r.voornaam)} ${esc(r.achternaam)}</td>
+        tr.innerHTML = `<td>${checkboxCell}</td><td style="font-size:12px;color:#8a8070;">${i + 1}</td><td style="font-weight:700;">${esc(r.voornaam)} ${esc(r.achternaam)}</td>
           <td>${esc(r.locaties || '')}</td><td><span class="${statusClass}">${statusLabel}</span></td>
           <td>${huddleCell}</td>
           <td style="font-size:12px;color:#8a8070;">${formatDatum(datum)}</td><td>${actionCell}</td>`;
