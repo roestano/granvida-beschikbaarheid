@@ -93,6 +93,7 @@
     let locatieFilter = '';
     let locationUISetup = false;
     const selectedIds = new Set();
+    let editingId = null; // rij waarvan de editor openstaat
 
     // ===== Sessie-persistentie: blijf minimaal 10 minuten ingelogd, ook na browser-refresh =====
     const SESSION_KEY = 'gv_admin_token';
@@ -343,9 +344,10 @@
         const checkboxCell = `<input type="checkbox" data-id="${esc(r.id)}" ${selectedIds.has(r.id) ? 'checked' : ''}>`;
         const overdueClass = isOverdue(r) ? ' gv-btn-overdue' : '';
         const overdueTitle = isOverdue(r) ? ' title="Langer dan een week geen reactie"' : '';
-        const actionCell = r.status === 'uitgenodigd'
+        const remindBtn = r.status === 'uitgenodigd'
           ? `<button class="gv-btn-secondary gv-btn${overdueClass}" style="width:auto;padding:6px 12px;font-size:11.5px;" data-remind="${esc(r.id)}"${overdueTitle}>Stuur herinnering</button>`
           : '';
+        const actionCell = `<div style="display:flex;gap:8px;">${remindBtn}<button class="gv-btn-secondary gv-btn" style="width:auto;padding:6px 12px;font-size:11.5px;" data-edit="${esc(r.id)}">${editingId === r.id ? 'Sluiten' : 'Bewerken'}</button></div>`;
         const datum = r.status === 'uitgenodigd' ? r.timestamp_uitnodiging : r.invuldatum;
         const huddleCell = r.opt_in_huddle_toegang === 'ja'
           ? '<span class="gv-huddle-badge">Wil toegang</span>' : '';
@@ -354,9 +356,16 @@
           <td>${huddleCell}</td>
           <td style="font-size:12px;color:#8a8070;">${formatDatum(datum)}</td><td>${actionCell}</td>`;
         tbody.appendChild(tr);
+        if (editingId === r.id) tbody.appendChild(editorRow(r));
       });
 
-      tbody.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      tbody.querySelectorAll('[data-edit]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          editingId = editingId === btn.dataset.edit ? null : btn.dataset.edit;
+          render();
+        });
+      });
+      tbody.querySelectorAll('tr:not(.edit-row) input[type="checkbox"]').forEach(cb => {
         cb.addEventListener('change', () => {
           if (cb.checked) selectedIds.add(cb.dataset.id); else selectedIds.delete(cb.dataset.id);
           renderOverlap();
@@ -392,6 +401,64 @@
       selectAllCb.disabled = openInView.length === 0;
 
       renderOverlap();
+    }
+
+    // Editor onder een rij: locaties en tijdsloten van één deelnemer handmatig aanpassen.
+    // Alleen gewijzigde tijdsloten gaan mee; een 'misschien' staat als onbepaald vinkje
+    // en blijft zo tot je erop klikt (ja, daarna nee).
+    function editorRow(r) {
+      const tr = document.createElement('tr');
+      tr.className = 'edit-row';
+      const dagen = ['Ma', 'Di', 'Wo', 'Do', 'Vr'];
+      const lbl = 'display:flex;gap:8px;align-items:center;font-size:13.5px;';
+      const locs = LOCATIONS.map(loc =>
+        `<label style="${lbl}"><input type="checkbox" name="editLoc" value="${esc(loc)}" ${(r.locaties || '').includes(loc) ? 'checked' : ''}>${esc(loc)}</label>`).join('');
+      const grid = dagen.map(d => `<div style="display:flex;flex-direction:column;gap:6px;"><strong style="font-size:12px;">${d}</strong>` +
+        TIME_SLOTS.filter(s => s.startsWith(d)).map(s =>
+          `<label style="${lbl}"><input type="checkbox" name="editSlot" value="${esc(s)}" data-orig="${esc(r[s] || 'nee')}" ${r[s] === 'ja' ? 'checked' : ''}>${s.slice(3)}${r[s] === 'misschien' ? ' (misschien)' : ''}</label>`).join('') +
+        '</div>').join('');
+      tr.innerHTML = `<td colspan="8" style="background:#FAF8F4;">
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div style="font-weight:700;">${esc(r.voornaam)} ${esc(r.achternaam)} aanpassen</div>
+          <div style="display:flex;flex-direction:column;gap:6px;"><div class="gv-eyebrow">Locatie(s)</div>${locs}</div>
+          <div><div class="gv-eyebrow" style="margin-bottom:6px;">Beschikbaar op</div>
+            <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:16px;">${grid}</div></div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <button class="gv-btn" style="width:auto;" data-save>Opslaan</button>
+            <button class="gv-btn-secondary gv-btn" style="width:auto;" data-cancel>Annuleren</button>
+            <span class="edit-error"></span>
+          </div>
+        </div></td>`;
+      tr.querySelectorAll('input[data-orig="misschien"]').forEach(cb => { cb.indeterminate = true; });
+      tr.querySelector('[data-cancel]').addEventListener('click', () => { editingId = null; render(); });
+      tr.querySelector('[data-save]').addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        if (btn.disabled) return;
+        const errorBox = tr.querySelector('.edit-error');
+        errorBox.innerHTML = '';
+        const locaties = Array.from(tr.querySelectorAll('input[name="editLoc"]:checked')).map(c => c.value);
+        if (!locaties.length) { errorBox.innerHTML = '<span class="gv-error">Kies minstens één locatie.</span>'; return; }
+        const slots = {};
+        tr.querySelectorAll('input[name="editSlot"]').forEach(cb => {
+          if (cb.indeterminate) return; // misschien, niet aangeraakt
+          const nu = cb.checked ? 'ja' : 'nee';
+          if (nu !== (cb.dataset.orig === 'ja' ? 'ja' : cb.dataset.orig === 'misschien' ? 'misschien' : 'nee')) slots[cb.value] = nu;
+        });
+        btn.disabled = true; btn.textContent = 'Opslaan...';
+        try {
+          const result = await postAction('update', { token, id: r.id, locaties: locaties.join('|'), slots: JSON.stringify(slots) });
+          if (!result.ok) throw new Error(result.error || 'Onbekende fout');
+          touchSession();
+          editingId = null;
+          const data = await getAdminData(token);
+          allRows = data.rows;
+          render();
+        } catch (err) {
+          errorBox.innerHTML = `<span class="gv-error">Opslaan mislukt: ${esc(err.message)}</span>`;
+          btn.disabled = false; btn.textContent = 'Opslaan';
+        }
+      });
+      return tr;
     }
 
     function renderOverlap() {
